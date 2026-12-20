@@ -1,11 +1,13 @@
 /**
- * Save data: defaults, safe parsing, localStorage persistence, date helpers.
+ * Save data: defaults, safe parsing, versioned migration, localStorage
+ * persistence with a memory fallback, debounced writes and date helpers.
  *
  * OWNER: t09 (persistence hardening). Baseline written by the lead and
  * covered by tests/save.test.ts. Public API is a stable contract.
  *
- * `sanitizeSave` / `parseSave` are pure and never throw: bad or missing
- * fields fall back to defaults, so corrupted localStorage cannot break boot.
+ * `sanitizeSave` / `migrateSave` / `parseSave` are pure and never throw: bad
+ * or missing fields fall back to defaults, so corrupted localStorage cannot
+ * break boot. `persistSave` writes immediately; `scheduleSave` debounces.
  */
 import {
   ACHIEVEMENTS,
@@ -29,6 +31,19 @@ import type {
   Settings,
   ShopKind,
 } from '../types';
+
+// ---------------------------------------------------------------------------
+// Schema version & debounce tuning
+// ---------------------------------------------------------------------------
+
+/**
+ * Target schema version. Reads `SAVE.version` from config so the lead can
+ * bump the contract value (requested: 1 -> 2) without touching this file.
+ */
+export const SAVE_SCHEMA_VERSION = SAVE.version;
+
+/** Default debounce delay for `scheduleSave()` (ms). */
+export const SAVE_DEBOUNCE_MS = 250;
 
 // ---------------------------------------------------------------------------
 // Date helpers (pure)
@@ -120,7 +135,7 @@ export function defaultSettings(): Settings {
 export function defaultSave(): SaveData {
   const now = Date.now();
   return {
-    version: SAVE.version,
+    version: SAVE_SCHEMA_VERSION,
     orbs: 0,
     bestScore: 0,
     highScores: [],
@@ -137,21 +152,23 @@ export function defaultSave(): SaveData {
 }
 
 // ---------------------------------------------------------------------------
-// Sanitizing
+// Sanitizing helpers
 // ---------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function toNumber(value: unknown, fallback: number, min = 0, max = 1e12): number {
+const MAX_NUMBER = 1e12;
+
+function toNumber(value: unknown, fallback: number, min = 0, max = MAX_NUMBER): number {
   const n = typeof value === 'number' ? value : NaN;
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
 }
 
 function toCount(value: unknown, fallback = 0): number {
-  return Math.floor(toNumber(value, fallback, 0, 1e12));
+  return Math.floor(toNumber(value, fallback, 0, MAX_NUMBER));
 }
 
 function toBool(value: unknown, fallback: boolean): boolean {
@@ -191,7 +208,7 @@ function sanitizeAchievements(value: unknown): Record<string, number> {
   for (const def of ACHIEVEMENTS) {
     const stamp = value[def.id];
     if (typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0) {
-      out[def.id] = Math.floor(stamp);
+      out[def.id] = Math.floor(Math.min(stamp, Number.MAX_SAFE_INTEGER));
     }
   }
   return out;
@@ -240,18 +257,65 @@ export function countOwnedItems(owned: OwnedCosmetics): number {
   return owned.skins.length + owned.trails.length + owned.themes.length;
 }
 
-/**
- * Coerce any unknown value into a valid `SaveData`. Never throws.
- * Missing or invalid fields are replaced by defaults; valid fields survive.
- */
-export function sanitizeSave(input: unknown): SaveData {
-  const base = defaultSave();
-  if (!isRecord(input)) return base;
+// ---------------------------------------------------------------------------
+// Migration (pure)
+// ---------------------------------------------------------------------------
 
+type RawSave = Record<string, unknown>;
+
+function readVersion(data: RawSave): number {
+  const raw = data.version;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+
+/** Version 0 / missing version -> v1 shape. */
+function migrateV0toV1(data: RawSave): RawSave {
+  return { ...data, version: 1 };
+}
+
+/**
+ * Version 1 -> v2 shape: guarantee explicit nested containers and drop legacy
+ * root-level keys that v1 prototypes stored next to the save.
+ */
+function migrateV1toV2(data: RawSave): RawSave {
+  const next: RawSave = { ...data };
+  delete next.bestCombo;
+  delete next.soundOn;
+  if (!isRecord(next.daily)) next.daily = { lastClaimDate: null, streak: 0 };
+  if (!isRecord(next.achievements)) next.achievements = {};
+  if (!isRecord(next.missionSession)) next.missionSession = null;
+  next.version = 2;
+  return next;
+}
+
+/**
+ * Upgrade a raw save record to the current schema shape.
+ * Future versions are passed through for best-effort sanitizing.
+ */
+function migrateRaw(input: RawSave): RawSave {
+  let data = input;
+  let version = readVersion(data);
+  if (version >= 2) return data;
+  if (version < 1) {
+    data = migrateV0toV1(data);
+    version = 1;
+  }
+  if (version < 2) {
+    data = migrateV1toV2(data);
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Sanitizing entry points
+// ---------------------------------------------------------------------------
+
+function coerceSave(input: RawSave): SaveData {
   const owned: OwnedCosmetics = {
-    skins: toIdList(input.owned && isRecord(input.owned) ? input.owned.skins : undefined, 'skin'),
-    trails: toIdList(input.owned && isRecord(input.owned) ? input.owned.trails : undefined, 'trail'),
-    themes: toIdList(input.owned && isRecord(input.owned) ? input.owned.themes : undefined, 'theme'),
+    skins: toIdList(isRecord(input.owned) ? input.owned.skins : undefined, 'skin'),
+    trails: toIdList(isRecord(input.owned) ? input.owned.trails : undefined, 'trail'),
+    themes: toIdList(isRecord(input.owned) ? input.owned.themes : undefined, 'theme'),
   };
 
   const eq = isRecord(input.equipped) ? input.equipped : {};
@@ -265,11 +329,21 @@ export function sanitizeSave(input: unknown): SaveData {
   if (isRecord(input.stats)) {
     for (const key of STAT_KEYS) {
       const fallback = 0;
-      stats[key] = key === 'runs' || key === 'totalOrbs' || key === 'totalRings' || key === 'totalShards' || key === 'powerupsUsed' || key === 'boostsUsed' || key === 'itemsOwned'
-        ? toCount(input.stats[key], fallback)
-        : key === 'maxCombo' || key === 'perfectRingStreak' || key === 'dailyStreakBest'
-          ? Math.floor(toNumber(input.stats[key], fallback, 0, 100000))
-          : toNumber(input.stats[key], fallback);
+      if (
+        key === 'runs' ||
+        key === 'totalOrbs' ||
+        key === 'totalRings' ||
+        key === 'totalShards' ||
+        key === 'powerupsUsed' ||
+        key === 'boostsUsed' ||
+        key === 'itemsOwned'
+      ) {
+        stats[key] = toCount(input.stats[key], fallback);
+      } else if (key === 'maxCombo' || key === 'perfectRingStreak' || key === 'dailyStreakBest') {
+        stats[key] = Math.floor(toNumber(input.stats[key], fallback, 0, 100000));
+      } else {
+        stats[key] = toNumber(input.stats[key], fallback);
+      }
     }
   }
   // itemsOwned is always derived from the owned lists so it cannot drift.
@@ -282,7 +356,7 @@ export function sanitizeSave(input: unknown): SaveData {
   const createdAt = toNumber(input.createdAt, now, 1, Number.MAX_SAFE_INTEGER);
 
   return {
-    version: SAVE.version,
+    version: SAVE_SCHEMA_VERSION,
     orbs: toCount(input.orbs),
     bestScore,
     highScores,
@@ -299,6 +373,29 @@ export function sanitizeSave(input: unknown): SaveData {
 }
 
 /**
+ * Coerce any unknown value into a valid `SaveData`. Never throws.
+ * Migrates older schema versions, merges defaults for missing fields and
+ * drops unknown / wrong-type values.
+ */
+export function sanitizeSave(input: unknown): SaveData {
+  if (!isRecord(input)) return defaultSave();
+  try {
+    const migrated = migrateRaw(input);
+    return coerceSave(migrated);
+  } catch {
+    return defaultSave();
+  }
+}
+
+/**
+ * Pure migration entry point: upgrade any raw save value to the current
+ * schema (`SAVE_SCHEMA_VERSION`). Never throws.
+ */
+export function migrateSave(raw: unknown): SaveData {
+  return sanitizeSave(raw);
+}
+
+/**
  * Parse a raw JSON string from storage. Pure and safe:
  * null, empty, invalid JSON, arrays or garbage all return `defaultSave()`.
  */
@@ -310,12 +407,15 @@ export function parseSave(raw: string | null | undefined): SaveData {
   } catch {
     return defaultSave();
   }
-  return sanitizeSave(parsed);
+  return migrateSave(parsed);
 }
 
 // ---------------------------------------------------------------------------
-// Persistence (localStorage; safely no-ops when unavailable, e.g. in tests)
+// Persistence (localStorage with in-memory fallback)
 // ---------------------------------------------------------------------------
+
+/** Last save kept in memory when localStorage is unavailable or blocked. */
+let memoryRaw: string | null = null;
 
 function getStorage(): Storage | null {
   try {
@@ -326,32 +426,90 @@ function getStorage(): Storage | null {
   }
 }
 
-/** Load the save from localStorage. Never throws. */
+/** Load the save from localStorage, or from the memory fallback. Never throws. */
 export function loadSave(): SaveData {
   const storage = getStorage();
-  if (!storage) return defaultSave();
-  try {
-    return parseSave(storage.getItem(SAVE.storageKey));
-  } catch {
-    return defaultSave();
+  if (storage) {
+    try {
+      return parseSave(storage.getItem(SAVE.storageKey));
+    } catch {
+      return parseSave(memoryRaw);
+    }
   }
+  return parseSave(memoryRaw);
 }
 
-/** Write the save to localStorage. Returns false when storage is unavailable or full. */
+/**
+ * Write the save to localStorage immediately. Returns false when the write
+ * fails (quota exceeded, SecurityError, unavailable storage).
+ * Falls back to memory when localStorage is not available at all.
+ */
 export function persistSave(data: SaveData): boolean {
-  const storage = getStorage();
-  if (!storage) return false;
   data.updatedAt = Date.now();
+  let json: string;
   try {
-    storage.setItem(SAVE.storageKey, JSON.stringify(data));
+    json = JSON.stringify(data);
+  } catch {
+    return false;
+  }
+  const storage = getStorage();
+  if (!storage) {
+    memoryRaw = json;
+    return true;
+  }
+  try {
+    storage.setItem(SAVE.storageKey, json);
     return true;
   } catch {
+    // QuotaExceededError or SecurityError: keep running, report failure.
     return false;
   }
 }
 
-/** Remove the save from localStorage (used by tests / reset). */
+let pendingSave: SaveData | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Debounced write: coalesces many calls into one `persistSave()` after
+ * `delayMs`. Use this instead of writing every frame.
+ */
+export function scheduleSave(data: SaveData, delayMs: number = SAVE_DEBOUNCE_MS): void {
+  pendingSave = data;
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  const wait = Number.isFinite(delayMs) && delayMs > 0 ? delayMs : 0;
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    const pending = pendingSave;
+    pendingSave = null;
+    if (pending) persistSave(pending);
+  }, wait);
+}
+
+/**
+ * Write any pending debounced save now. Returns true when a save was written.
+ */
+export function flushSave(): boolean {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  const pending = pendingSave;
+  pendingSave = null;
+  if (!pending) return false;
+  return persistSave(pending);
+}
+
+/** Remove the save from localStorage and the memory fallback (tests / reset). */
 export function clearSave(): void {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  pendingSave = null;
+  memoryRaw = null;
   const storage = getStorage();
   if (!storage) return;
   try {
