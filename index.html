@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#1f1b52" />
+    <meta name="theme-color" content="#140f2e" />
     <meta name="description" content="Skyglide - glide through a dreamy procedural sky at golden hour." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,28 +26,81 @@
       <canvas id="game-canvas" aria-label="Skyglide game view" tabindex="-1"></canvas>
       <div id="ui-root"></div>
 
-      <!-- Initial loading screen, visible before JS boots. Game.boot() hides it. -->
+      <!-- Initial loading screen, visible before JS boots. Game.boot() adds .hidden. -->
       <div id="boot-loading" role="status" aria-live="polite">
+        <div class="boot-aura" aria-hidden="true"></div>
         <div class="boot-mark" aria-hidden="true">
-          <svg viewBox="0 0 64 64" width="64" height="64">
+          <svg viewBox="0 0 64 64" width="88" height="88">
             <defs>
               <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#ffd28a" />
-                <stop offset="0.55" stop-color="#ff8a5c" />
-                <stop offset="1" stop-color="#8a4ab0" />
+                <stop offset="0" stop-color="#fff0c0" />
+                <stop offset="0.35" stop-color="#ffd28a" />
+                <stop offset="0.7" stop-color="#ff8a5c" />
+                <stop offset="1" stop-color="#c05ab0" />
               </linearGradient>
+              <linearGradient id="boot-wing" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffffff" stop-opacity="0.9" />
+                <stop offset="1" stop-color="#ffffff" stop-opacity="0.12" />
+              </linearGradient>
+              <radialGradient id="boot-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#ffd28a" stop-opacity="0.65" />
+                <stop offset="1" stop-color="#ffd28a" stop-opacity="0" />
+              </radialGradient>
             </defs>
-            <path d="M32 6 L54 40 L36 34 L32 58 L28 34 L10 40 Z" fill="url(#bg)" />
-            <path d="M32 6 L36 34 L54 40 Z" fill="#fff" fill-opacity="0.35" />
+            <circle cx="32" cy="32" r="31" fill="url(#boot-glow)" />
+            <path d="M32 5 L55 39 L37 33 L32 59 L27 33 L9 39 Z" fill="url(#bg)" />
+            <path d="M32 5 L37 33 L55 39 Z" fill="url(#boot-wing)" />
+            <path d="M32 5 L27 33 L9 39 Z" fill="#ffffff" fill-opacity="0.2" />
+            <path d="M32 33 L32 59" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1" />
           </svg>
         </div>
         <div class="boot-title">Skyglide</div>
         <div class="boot-sub">Folding the sky…</div>
-        <div class="boot-bar"><span></span></div>
+        <div class="boot-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span></span>
+        </div>
+        <div class="boot-tip">Golden hour awaits</div>
       </div>
 
       <noscript>Skyglide needs JavaScript to run.</noscript>
     </div>
+    <script>
+      // Drive the loading bar from real page load progress (this file is owned by t07).
+      (function () {
+        var loading = document.getElementById('boot-loading');
+        if (!loading) return;
+        var bar = loading.querySelector('.boot-bar');
+        var fill = loading.querySelector('.boot-bar span');
+        if (!bar || !fill) return;
+        var progress = 0.06;
+        var ceiling = 0.86;
+        var start = performance.now();
+        var raf = 0;
+        function paint() {
+          fill.style.transform = 'scaleX(' + progress.toFixed(3) + ')';
+          bar.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+        }
+        function tick(now) {
+          var t = Math.min(1, (now - start) / 1500);
+          var goal = ceiling * (1 - Math.pow(1 - t, 2));
+          if (goal > progress) {
+            progress = goal;
+            paint();
+          }
+          if (t < 1) raf = requestAnimationFrame(tick);
+        }
+        paint();
+        raf = requestAnimationFrame(tick);
+        window.addEventListener('load', function () {
+          if (raf) cancelAnimationFrame(raf);
+          progress = 1;
+          paint();
+        });
+        window.addEventListener('error', function () {
+          loading.classList.add('error');
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
