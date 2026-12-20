@@ -2,6 +2,17 @@
 
 Dated log, newest first.
 
+## 2026-12-20 (t09 merge and first browser pass)
+
+- `swarm/t09` merged into `main` with `--no-ff` (audio + save hardening). No conflicts.
+- `SAVE.version` set to 2 in `src/config.ts` (t09 request). The old v1 save test passes through migration; no test expectation needed a change.
+- First browser pass in headless Chromium via CDP at 1280x720: start screen, Play and 10 s of flight, Escape pause. No console errors or warnings.
+- Fixed one visual bug found in the pass: the default trail ribbon ran behind the camera and filled the screen as a large beige beam. Trail points farther than `TRAIL_MAX_BEHIND` (6.6 units) behind the player are now dropped in `src/entities/player.ts`.
+- Game over not reached in the smoke window (headless software WebGL ran at about 4 fps; one extra 40 s run took only one hit and ended at 2 hearts).
+- Screenshots saved in `docs/shots/smoke/`.
+- Checks after fixes: typecheck exit 0, 11 test files / 192 tests pass, build exit 0, dev HTTP 200.
+- Wave 2 (t07, t08, t10) is not started.
+
 ## 2026-12-20 (wave 1 merge pass)
 
 - Wave 1 merged into `main` with `--no-ff` in order t01 to t06, no conflicts. Merges: `5e808f3` (t01), `aa5d3df` (t02), `ed2d551` (t03), `ef59fea` (t04), `abfdcca` (t05), `3a7be02` (t06).

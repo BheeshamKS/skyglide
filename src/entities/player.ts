@@ -8,7 +8,7 @@
  * sparkle trail. No external assets. Keep the public API stable.
  */
 import * as THREE from 'three';
-import { FLIGHT, PLAYER, getSkin, getTrail } from '../config';
+import { CAMERA, FLIGHT, PLAYER, getSkin, getTrail } from '../config';
 import type { InputState, PlayerFrame, SkinDef, SkinPattern, TrailDef, TrailStyle } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -24,6 +24,8 @@ export interface TrailPoint {
 
 export const TRAIL_MAX_POINTS = 28;
 export const TRAIL_MAX_PARTICLES = TRAIL_MAX_POINTS * 2;
+/** Trail points farther behind the player than this are dropped (keeps the ribbon out of the camera). */
+export const TRAIL_MAX_BEHIND = Math.max(1, CAMERA.offset.z - 2.0);
 
 const HIT_TUMBLE_TIME = 0.55;
 const PICKUP_PULSE_TIME = 0.28;
@@ -136,6 +138,7 @@ export function advanceTrailPoints(
   dt: number,
   maxAge: number,
   speed = 0,
+  maxZ = Infinity,
 ): number {
   const d = dt > 0 && Number.isFinite(dt) ? dt : 0;
   const drift = Number.isFinite(speed) ? speed * d : 0;
@@ -145,7 +148,7 @@ export function advanceTrailPoints(
     const p = points[i];
     p.age += d;
     p.z += drift;
-    if (p.age < maxAge) {
+    if (p.age < maxAge && p.z <= maxZ) {
       if (write !== i) {
         const q = points[write];
         q.x = p.x;
@@ -924,7 +927,7 @@ export class Player {
   private updateTrail(dt: number, speed: number, boosting: boolean): void {
     const style = this.trail.style;
     const maxAge = trailMaxAge(this.trail, boosting);
-    let count = advanceTrailPoints(this.trailPoints, this.trailCount, dt, maxAge, speed);
+    let count = advanceTrailPoints(this.trailPoints, this.trailCount, dt, maxAge, speed, TRAIL_MAX_BEHIND);
     if (dt > 0) {
       const head = this.rig.position;
       count = pushTrailPoint(this.trailPoints, count, head.x, head.y + 0.12, head.z + 0.35);

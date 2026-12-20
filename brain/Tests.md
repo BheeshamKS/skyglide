@@ -10,6 +10,27 @@ Run from the repo root (or from a worktree folder).
 - `npm run dev` — dev server on http://127.0.0.1:5173
 - `npm run preview` — serve the production build on http://127.0.0.1:4173
 
+## t09 merge and browser pass (2026-12-20, `SAVE.version` = 2)
+
+- `npm run typecheck`: exit 0, no errors.
+- `npm test`: exit 0, 11 test files, 192 tests pass.
+  - New: `tests/t09.audio.test.ts` 10 tests, `tests/t09.save.test.ts` 15 tests.
+  - Existing tests are unchanged; the v1 save test passes through migration to schema 2.
+- `npm run build`: exit 0, no warnings.
+  - `dist/index.html`: 2.46 kB (gzip 1.07 kB)
+  - CSS: 10.22 kB (gzip 2.97 kB)
+  - App JS: 150.02 kB (gzip 46.44 kB)
+  - Three.js chunk: 593.21 kB (gzip 147.44 kB)
+- Dev server: Vite ready in about 0.2 s, HTTP 200 on `/`.
+- Browser pass (headless Chrome 159, CDP script, 1280x720, software WebGL):
+  - Start screen loads, loader fades out, Play button works (real mouse click).
+  - 10 s of flight: HUD shows score, distance, combo, hearts and BOOST button; crane, islands, clouds and waterfalls render.
+  - Escape pauses and the Pause panel shows.
+  - Console: no errors, no warnings, no exceptions.
+  - Game over: not reached in the window (software WebGL ran at about 4 fps).
+  - Extra run at 640x360 (40 s real time, 1399 m game distance): 33 orbs, 5 rings, 1 hit, 3 obstacles active, score 1882, still playing.
+  - Screenshots: `docs/shots/smoke/01-start.jpg`, `02-play.jpg`, `03-pause.jpg`.
+
 ## Wave 1 merge pass (2026-12-20, after merges `5e808f3` to `3a7be02`)
 
 - `npm run typecheck`: exit 0, no errors.

@@ -359,7 +359,7 @@ export const UI = {
 // ---------------------------------------------------------------------------
 
 export const SAVE = {
-  version: 1,
+  version: 2,
   storageKey: 'skyglide.save',
 } as const;
 
