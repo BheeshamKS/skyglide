@@ -2,6 +2,19 @@
 
 Dated log, newest first.
 
+## 2026-12-20 (final pass: t10 merge, v1.0.0)
+
+- `swarm/t10` merged with `--no-ff` (`18c377b`, t10 commit `c5129fc`), no conflicts. Kept its `renderer.ts` composer-keep perf fix.
+- Checks after merge: typecheck exit 0, 19 test files / 330 tests pass, build exit 0 (`index.html` 4.82 kB, CSS 32.68 kB, app JS 191.20 kB, three 593.21 kB).
+- Browser pass with real GPU, headless Chrome 159, 1280x720 and 390x844 (mobile emulation, touch events), fresh profile each. Screenshots in `docs/shots/final/`: desktop/phone 01-start, 02-flight, 03-pause, 04-shop, 05-missions, 06-settings, 07-gameover, plus `phone-08-after-drag.jpg`. Phone shots resized to 390x844.
+- Audio: 0 AudioContexts before the first gesture; after the first real Play click/tap, one context, state `running`, no suspended context. Phone emulation logs "AudioContext was not allowed to start" during the CDP touch tap only: the synthesized touch sets user activation ~25 ms after pointerdown, and the context is `running` right after. Sound was not listened to.
+- Touch: drag from x=110 to x=320 at y=608 (lower half) moved the crane from x=-1.85 to x=9, steerX reached 1.0, max per-frame step 0.44 units (no jump), release cleared steer and touches. Tap on the Boost button gave steer 0 and zero crane movement, touches 0.
+- Auto quality (unthrottled headless run): `auto` started `high`; under 20x CPU throttle it stepped down to `medium` at 8.8 s (avg 63.6 ms, fog far 215 -> 202.1); after throttle removal it stepped back up to `high` at 19.5 s. No console error. No scene shader recompiles: programs 28 -> 28 on the switch.
+- Fixed: a mid-run drop to Low switched to direct rendering and compiled 18 new scene shader variants. `RenderSystem.render()` now keeps using the existing composer once it is built; Low only turns bloom and vignette off. Re-checked: programs stay 28 across high -> low -> high, same composer and bloom pass.
+- README: fixed the touch Pause row (there is no on-screen pause on touch; the run pauses when the tab is hidden), added the repo link and deploy pointer, updated the Low render path text.
+- Tag `v1.0.0` on the final commit; `main` and tag pushed to origin. Not deployed.
+- Known: headless Chrome with vsync off shows 2-5 frames over 80 ms per 3 s in steady state with no quality switch; this is a headless artifact, not tied to switches.
+
 ## 2026-12-20 (pass 2: t08 + t07 merges and browser pass)
 
 - `swarm/t08` merged (`826ed93`) then `swarm/t07` merged (`747de2d`), both with `--no-ff`, no conflicts.

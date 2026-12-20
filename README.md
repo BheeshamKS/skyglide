@@ -4,6 +4,10 @@ A dreamy, procedural, endless 3D flyer for the browser. You steer a glowing
 origami paper crane through a golden-hour sky of floating islands, drifting
 clouds, ancient ruins, rings, star shards, wind rings and storm clouds.
 
+- **Repository:** https://github.com/BheeshamKS/skyglide
+- **Deploy:** static Vite build for Vercel (see [Deploy](#deploy) and
+  [docs/DEPLOY.md](docs/DEPLOY.md)).
+
 - **Stack:** Vite + TypeScript + Three.js. No game engine, no external 3D assets,
   no backend, no network calls during play.
 - **Visuals:** all models are procedural low-poly geometry. Post-processing:
@@ -39,7 +43,7 @@ npm run dev        # http://127.0.0.1:5173
 | --- | --- | --- | --- |
 | Steer | WASD or arrow keys | Drag anywhere on the game view | Tilt the phone left/right to steer sideways, forward/back to climb or dive |
 | Boost | Space (or the on-screen Boost button) | Tap the Boost button, or two-finger tap the game view | Boost button |
-| Pause / Resume | P or Esc | Pause button | Pause button |
+| Pause / Resume | P or Esc | No on-screen pause; the run pauses when the tab is hidden | No pause control |
 | Start / Play again | Enter, or Play button | Tap Play | Tap Play |
 
 Notes:
@@ -61,7 +65,7 @@ and **High**.
 
 | Setting | Pixel ratio cap | Bloom / post passes | Particles | Decor density | Clouds | Shadows | Fog far |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | 1 | off (direct render) | 35 % | 45 % | 14 | off | 82 % |
+| Low | 1 | off | 35 % | 45 % | 14 | off | 82 % |
 | Medium | 1.5 | on | 70 % | 75 % | 24 | on* | 94 % |
 | High | 2 | on | 100 % | 100 % | 34 | on* | 100 % |
 | Auto | picks one, then adapts | | | | | | |
@@ -79,13 +83,17 @@ on Low.
   A window between the two thresholds resets the upgrade streak, so quality
   does not flip every few frames.
 - Explicit Low / Medium / High settings never change automatically.
-- Quality switches do not rebuild the post-processing composer and do not
-  recompile shaders mid-run. The bloom composer is built once (on the first
-  Medium/High level) and kept for later switches.
+- Quality switches do not recompile scene shaders mid-run. A device that
+  starts at Low renders straight to the screen with no post passes. Otherwise
+  the bloom composer is built once (on the first Medium/High level) and kept:
+  switching to Low only turns the bloom and vignette passes off.
 - Target: 60 fps on a mid-range phone, with a steady 30 fps as the floor.
   The game stays frame-rate independent and clamps delta time to 50 ms.
 
 ## Deploy
+
+The repository is public at
+[https://github.com/BheeshamKS/skyglide](https://github.com/BheeshamKS/skyglide).
 
 ```bash
 npm run build      # output: dist/ (static files, relative asset paths)
@@ -214,8 +222,8 @@ Everything is in [`src/config.ts`](src/config.ts). The ones you will touch most:
   repeated pieces use `InstancedMesh` with shared geometries and materials.
 - Particle counts, cloud counts, decor density, bloom/vignette passes, shadow
   flag, fog range and pixel ratio are driven by the quality preset.
-- The composer is never disposed on a quality change, so switching profiles
-  causes no shader recompiles.
+- The composer is never disposed and the render path does not alternate on a
+  quality change, so switching profiles causes no scene shader recompiles.
 - Unit tests cover the pure logic: scoring, run state, save migration, sky
   palette, player helpers, decoration math, spawner fairness, collisions,
   pickups, rewards, shop, audio, quality profiles / auto hysteresis and input

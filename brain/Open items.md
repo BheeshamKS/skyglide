@@ -2,13 +2,25 @@
 
 Newest first. Close an item with a dated line when it is done.
 
+## 2026-12-20 (final pass, v1.0.0) — what still needs a human or a real phone
+
+- Sound by ear: audio context is confirmed `running` after the first gesture, but nobody has listened to the pad, wind, chimes, hits or music.
+- Real phone frame rate and heat: only headless Chrome on the desktop GPU (60 fps) and a CPU-throttled auto-quality run were measured.
+- Real touch hardware: touch drag and HUD tap were driven through CDP touch events. Two-finger boost, gyro tilt and the iOS motion permission prompt are not driven.
+- Real phone audio unlock: the phone emulation showed Chrome's "AudioContext was not allowed to start" warning during the synthesized touch (activation arrives after pointerdown in CDP); the context is `running` right after the tap. Confirm no such warning on a real phone browser.
+- Deploy: Vercel steps are in README and `docs/DEPLOY.md`; the lead deploys. HTTPS is needed for tilt permission on a real phone.
+- No on-screen pause control on touch (keyboard P / Esc only); the run pauses when the tab is hidden. Spec does not ask for a touch pause.
+- Auto quality upgrades only when the frame time stays under 12.5 ms (~80 fps), so on a 60 Hz screen a run that drops a level will not step back up. By design; mention to the user.
+- Game-over panel scrolls on 720 px desktop height (Retry at the bottom; Shop/Menu cut at the fold). Usable; could be tightened.
+- Headless Chrome with vsync off shows occasional 250-300 ms frames in steady state with no quality switch; not seen on the 60 fps pass.
+
 ## 2026-12-20 (after pass 2)
 
 - Audio still not heard: the browser pass is headless, so chimes, music and the first-gesture unlock are unchecked by ear.
 - Touch drag, two-finger boost, gyro tilt and iOS motion permission are unchecked (only mouse and keyboard input were driven).
 - Real phone frame rate is unchecked; the desktop GPU run held 60 fps in headless Chrome.
 - Sun still reads as a large soft glow on the phone start screen, but the crane is clear during flight.
-- t10 (quality manager, input system, README, Vercel) not started. `vercel.json` deploy pending.
+- t10 (quality manager, input system, README, Vercel) not started. `vercel.json` deploy pending. (Closed in final pass: t10 merged; Vercel deploy left to the lead.)
 - Game-over panel scrolls on short desktop heights (Retry at the bottom edge); usable, could be tightened.
 
 ## 2026-12-20 (after first browser pass)

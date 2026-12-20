@@ -10,6 +10,26 @@ Run from the repo root (or from a worktree folder).
 - `npm run dev` — dev server on http://127.0.0.1:5173
 - `npm run preview` — serve the production build on http://127.0.0.1:4173
 
+## Final pass (2026-12-20, after t10 merge `18c377b` and the Low-path renderer fix)
+
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 19 test files, 330 tests pass.
+  - New from t10: `tests/t10.input.test.ts`, `tests/t10.perf.test.ts`.
+- `npm run build`: exit 0.
+  - `dist/index.html`: 4.82 kB (gzip 1.73 kB)
+  - CSS: 32.68 kB (gzip 7.56 kB)
+  - App JS: 191.20 kB (gzip 57.32 kB)
+  - Three.js chunk: 593.21 kB (gzip 147.44 kB)
+- Browser pass, headless Chrome 159 with GPU (`--enable-gpu --ignore-gpu-blocklist`), CDP script:
+  - 1280x720 desktop, 390x844 phone (mobile emulation, touch events), fresh profile each.
+  - Flow: start -> Play via real click/tap -> 10 s flight -> Esc pause -> Quit -> Shop -> Missions -> Settings -> Play -> hold still to game over.
+  - Desktop: 58 fps, 496 m at 10 s, game over at 1,934 m; pixel ratio 1, quality auto/high. Phone: 59 fps, 498 m at 10 s, game over at 1,987 m; pixel ratio 2.
+  - Console desktop: no errors, no warnings (2 Vite debug lines only). Console phone: no errors; 6 + 7 "AudioContext was not allowed to start" warnings from the synthesized CDP touch, context state `running` after each tap.
+  - Audio: 0 contexts before first gesture; after Play click/tap 1 context, state `running`. Not listened to.
+  - Touch: lower-half drag 110 -> 320 px moved the crane x -1.85 -> 9, max step 0.44 units, no jump; steer cleared on release. Boost button tap: steer 0, no movement, touches 0.
+  - Auto quality (desktop, vsync off, `--disable-frame-rate-limit --disable-gpu-vsync`): high -> medium at 8.8 s under 20x CPU throttle, medium -> high at 19.5 s after removal; no console error. After the fix, programs stay 28 across high -> low -> high with the same composer and bloom pass.
+  - Screenshots: `docs/shots/final/desktop-01..07-*.jpg`, `phone-01..08-*.jpg` (phone shots 390x844).
+
 ## Pass 2 (2026-12-20, after t08 `826ed93` and t07 `747de2d`)
 
 - `npm run typecheck`: exit 0.

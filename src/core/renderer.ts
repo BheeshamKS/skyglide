@@ -125,7 +125,11 @@ export class RenderSystem {
     this.lastRenderMs = now;
 
     this.renderer.info.reset();
-    if (this.composer && this.renderPass && QUALITY_PRESETS[this.quality].bloom) {
+    if (this.composer && this.renderPass) {
+      // Once the composer exists, always render through it. Bloom and vignette
+      // are switched by pass flags. Direct-to-screen rendering uses different
+      // scene shader variants, so mixing both paths would recompile shaders on
+      // a mid-run switch to Low.
       this.renderPass.camera = camera;
       this.composer.render();
     } else {
@@ -156,9 +160,10 @@ export class RenderSystem {
   }
 
   /**
-   * Apply a quality level. Toggles bloom / post-processing without rebuilding
-   * the composer, so no shaders recompile mid-run. Anti-aliasing is fixed at
-   * construction time (it is a context attribute).
+   * Apply a quality level. Toggles bloom / vignette passes, shadow flag, fog
+   * range and pixel ratio without rebuilding the composer, so no shaders
+   * recompile mid-run. Low renders directly only when the app starts at Low
+   * (no composer exists yet). Anti-aliasing is fixed at construction time.
    */
   setQuality(level: QualityLevel): void {
     if (level === this.quality) return;
@@ -175,8 +180,8 @@ export class RenderSystem {
       this.ensureComposer();
       this.syncComposer();
     } else if (this.composer) {
-      // Low renders directly; keep the existing composer targets alive so an
-      // upgrade back to medium/high does not recompile shaders.
+      // Dropped to Low mid-run: keep the composer alive (bloom / vignette are
+      // disabled below), so the scene shaders stay compiled.
       this.syncComposer();
     }
     if (this.bloomPass) this.bloomPass.enabled = preset.bloom;
