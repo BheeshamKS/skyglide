@@ -4,15 +4,13 @@
  * and mutates the live `SaveData` in place (the caller persists it).
  *
  * OWNER: t08.
- * Baseline stub by lead: working run-end flow, daily claim, buy / equip.
- * t08 extends and hardens this (tests, edge cases, UI helpers).
- * Keep the public API stable: `Game` calls startSession, claimDaily,
- * finishRun, buy, equip, getMissions.
+ * All state transitions are guarded so invalid ids, duplicate buys,
+ * insufficient orbs, repeated daily claims and already-paid missions never
+ * mutate the save. The caller persists after each successful call.
  */
 import {
   DAILY,
   DAILY_REWARDS,
-  MISSIONS_PER_SESSION,
   REWARDS,
   SCORING,
   findShopItem,
@@ -23,6 +21,9 @@ import type {
   AchievementDef,
   BuyResult,
   DailyClaimResult,
+  DailyRewardDef,
+  DailyState,
+  HighScoreEntry,
   MissionProgress,
   RunEndInput,
   RunResult,
@@ -49,6 +50,96 @@ export const EMPTY_RUN_INPUT: RunEndInput = {
   hits: 0,
 };
 
+const SHOP_KINDS: readonly ShopKind[] = ['skin', 'trail', 'theme'];
+
+function nonNeg(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function nonNegInt(value: unknown): number {
+  return Math.floor(nonNeg(value));
+}
+
+/** True when `kind` is one of the shop catalog keys. */
+export function isShopKind(kind: unknown): kind is ShopKind {
+  return typeof kind === 'string' && (SHOP_KINDS as readonly string[]).includes(kind);
+}
+
+/** Coerce untrusted run input into finite, non-negative numbers. */
+export function sanitizeRunInput(input: RunEndInput): RunEndInput {
+  const src = input ?? EMPTY_RUN_INPUT;
+  return {
+    orbs: nonNegInt(src.orbs),
+    rings: nonNegInt(src.rings),
+    shards: nonNegInt(src.shards),
+    distance: nonNeg(src.distance),
+    bestCombo: Math.max(1, nonNegInt(src.bestCombo)),
+    powerupsUsed: nonNegInt(src.powerupsUsed),
+    boostsUsed: nonNegInt(src.boostsUsed),
+    noHitTime: nonNeg(src.noHitTime),
+    score: nonNeg(src.score),
+    bestRingStreak: nonNegInt(src.bestRingStreak),
+    time: nonNeg(src.time),
+    hits: nonNegInt(src.hits),
+  };
+}
+
+/** 1-based day inside the 7-day cycle for a continuous streak (wraps). */
+export function dailyDayForStreak(streak: number): number {
+  const safe = Number.isFinite(streak) ? Math.max(1, Math.floor(streak)) : 1;
+  return ((safe - 1) % DAILY.cycleLength) + 1;
+}
+
+/** Reward definition for a day in the cycle (falls back to day 1). */
+export function dailyRewardForDay(day: number): DailyRewardDef {
+  return DAILY_REWARDS.find((r) => r.day === day) ?? DAILY_REWARDS[0];
+}
+
+export interface DailyPlan {
+  /** True when today's reward can be claimed. */
+  available: boolean;
+  /** Day inside the 7-day cycle (1..7) for the next claim, or the current day when already claimed. */
+  day: number;
+  /** Streak that a claim today would produce (or the current streak when already claimed). */
+  streak: number;
+  /** Orbs a claim today would pay (or the orbs already claimed today). */
+  orbs: number;
+  /** Streak a claim today would store. */
+  nextStreak: number;
+}
+
+/**
+ * Pure daily streak resolver. One claim per local calendar day; a missed day
+ * resets the streak to 1; the day index wraps every 7 days while the streak
+ * counter keeps growing.
+ */
+export function planDaily(daily: DailyState | null | undefined, today: Date = new Date()): DailyPlan {
+  if (!(today instanceof Date) || Number.isNaN(today.getTime())) {
+    return { available: false, day: 1, streak: 0, orbs: 0, nextStreak: 0 };
+  }
+  const key = localDateKey(today);
+  const state = daily ?? { lastClaimDate: null, streak: 0 };
+  const last = state.lastClaimDate;
+  const currentStreak = nonNegInt(state.streak);
+
+  if (last === key) {
+    const streak = Math.max(1, currentStreak);
+    const day = dailyDayForStreak(streak);
+    return { available: false, day, streak, orbs: dailyRewardForDay(day).orbs, nextStreak: streak };
+  }
+
+  const continues = last !== null && isNextDay(last, key);
+  const nextStreak = continues ? currentStreak + 1 : 1;
+  const day = dailyDayForStreak(nextStreak);
+  return {
+    available: true,
+    day,
+    streak: nextStreak,
+    orbs: dailyRewardForDay(day).orbs,
+    nextStreak,
+  };
+}
+
 export class RewardSystem {
   private readonly missions: MissionSystem;
   private readonly achievements: AchievementSystem;
@@ -63,7 +154,10 @@ export class RewardSystem {
 
   // --- Session / missions -------------------------------------------------
 
-  /** Pick the 3 missions for this browser session (call once at boot). */
+  /**
+   * Ensure the 3 session missions are active (call once at boot).
+   * Keeps an unfinished session; rotates when every mission is claimed.
+   */
   startSession(): void {
     this.missions.startSession();
   }
@@ -81,54 +175,59 @@ export class RewardSystem {
   /**
    * Apply a finished run: mission evaluation, lifetime stats, high scores,
    * orb payout, achievements. Returns the data shown on the game-over screen.
+   * Call once per finished run. Invalid numbers are clamped, never stored.
    */
-  finishRun(input: RunEndInput): RunResult {
+  finishRun(rawInput: RunEndInput): RunResult {
     const now = Date.now();
+    const input = sanitizeRunInput(rawInput);
     const save = this.save;
     const stats = save.stats;
 
-    const score = Math.max(0, Math.floor(input.score));
-    const distance = Math.max(0, input.distance);
-    const isNewBest = score > save.bestScore;
+    const score = Math.floor(input.score);
+    const distance = input.distance;
+    const previousBest = Number.isFinite(save.bestScore) ? Math.max(0, save.bestScore) : 0;
+    const isNewBest = score > previousBest && score > 0;
 
-    // 1. Missions (pays mission orbs directly into save.orbs).
-    const missionResult = MISSIONS_PER_SESSION > 0 ? this.missions.evaluate(input) : { progress: [], awardedOrbs: 0 };
+    // 1. Missions (pays mission orbs directly into save.orbs, once per session).
+    const missionResult = this.missions.evaluate(input);
 
     // 2. Lifetime stats.
-    stats.runs += 1;
-    stats.totalDistance += distance;
-    stats.bestDistance = Math.max(stats.bestDistance, distance);
-    stats.totalOrbs += Math.max(0, Math.floor(input.orbs));
-    stats.totalRings += Math.max(0, Math.floor(input.rings));
-    stats.totalShards += Math.max(0, Math.floor(input.shards));
-    stats.maxCombo = Math.max(stats.maxCombo, Math.floor(input.bestCombo));
-    stats.bestScore = Math.max(stats.bestScore, score);
-    stats.perfectRingStreak = Math.max(stats.perfectRingStreak, Math.floor(input.bestRingStreak));
-    stats.noHitLongestTime = Math.max(stats.noHitLongestTime, input.noHitTime);
-    stats.powerupsUsed += Math.max(0, Math.floor(input.powerupsUsed));
-    stats.boostsUsed += Math.max(0, Math.floor(input.boostsUsed));
+    stats.runs = nonNegInt(stats.runs) + 1;
+    stats.totalDistance = nonNeg(stats.totalDistance) + distance;
+    stats.bestDistance = Math.max(nonNeg(stats.bestDistance), distance);
+    stats.totalOrbs = nonNegInt(stats.totalOrbs) + input.orbs;
+    stats.totalRings = nonNegInt(stats.totalRings) + input.rings;
+    stats.totalShards = nonNegInt(stats.totalShards) + input.shards;
+    stats.maxCombo = Math.max(nonNegInt(stats.maxCombo), input.bestCombo);
+    stats.bestScore = Math.max(nonNeg(stats.bestScore), score);
+    stats.perfectRingStreak = Math.max(nonNegInt(stats.perfectRingStreak), input.bestRingStreak);
+    stats.noHitLongestTime = Math.max(nonNeg(stats.noHitLongestTime), input.noHitTime);
+    stats.powerupsUsed = nonNegInt(stats.powerupsUsed) + input.powerupsUsed;
+    stats.boostsUsed = nonNegInt(stats.boostsUsed) + input.boostsUsed;
     stats.itemsOwned = countOwnedItems(save.owned);
 
-    // 3. Best score & high-score table.
-    save.bestScore = stats.bestScore;
-    const entry = {
-      score,
-      distance: Math.floor(distance),
-      date: new Date(now).toISOString(),
-    };
-    save.highScores = [...save.highScores, entry]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, SCORING.highScoreCount);
+    // 3. Best score & top-5 high-score table.
+    save.bestScore = Math.max(previousBest, stats.bestScore, score);
+    if (score > 0 || distance > 0) {
+      const entry: HighScoreEntry = {
+        score,
+        distance: Math.floor(distance),
+        date: new Date(now).toISOString(),
+      };
+      save.highScores = [...(save.highScores ?? []), entry]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, SCORING.highScoreCount);
+    }
 
     // 4. Orbs: collected orbs + new-best bonus. Mission orbs were paid in step 1.
-    const orbsCollected = Math.max(0, Math.floor(input.orbs));
-    const newBestBonus = isNewBest && score > 0 ? REWARDS.newBestOrbBonus : 0;
+    const orbsCollected = input.orbs;
+    const newBestBonus = isNewBest ? REWARDS.newBestOrbBonus : 0;
     const bonusOrbs = newBestBonus + missionResult.awardedOrbs;
     const orbsEarned = orbsCollected + bonusOrbs;
-    save.orbs += orbsCollected + newBestBonus;
+    save.orbs = nonNeg(save.orbs) + orbsCollected + newBestBonus;
 
-    // 5. Achievements (may emit toasts).
-    const newAchievements: AchievementDef[] = this.achievements.checkAll(now);
+    // 5. Achievements (may emit toasts; stats were updated above).
+    const newAchievements = this.achievements.checkAll(now);
 
     return {
       score,
@@ -155,37 +254,27 @@ export class RewardSystem {
    * Returns null when today's reward is already claimed.
    */
   claimDaily(today: Date = new Date()): DailyClaimResult | null {
+    const plan = planDaily(this.save.daily, today);
+    if (!plan.available || plan.nextStreak <= 0) return null;
+
     const key = localDateKey(today);
-    const daily = this.save.daily;
-    if (daily.lastClaimDate === key) return null;
-
-    const streak =
-      daily.lastClaimDate !== null && isNextDay(daily.lastClaimDate, key) ? daily.streak + 1 : 1;
-    const day = ((streak - 1) % DAILY.cycleLength) + 1;
-    const reward = DAILY_REWARDS.find((r) => r.day === day) ?? DAILY_REWARDS[0];
-
-    this.save.daily = { lastClaimDate: key, streak };
-    this.save.stats.dailyStreakBest = Math.max(this.save.stats.dailyStreakBest, streak);
-    this.save.orbs += reward.orbs;
+    const reward = dailyRewardForDay(plan.day);
+    this.save.daily = { lastClaimDate: key, streak: plan.nextStreak };
+    this.save.stats.dailyStreakBest = Math.max(nonNegInt(this.save.stats.dailyStreakBest), plan.nextStreak);
+    this.save.orbs = nonNeg(this.save.orbs) + reward.orbs;
     this.events.emit('toast', {
-      message: `Daily reward: +${reward.orbs} orbs (day ${day} of ${DAILY.cycleLength}, streak ${streak})`,
+      message: `Daily reward: +${reward.orbs} orbs (day ${plan.day} of ${DAILY.cycleLength}, streak ${plan.nextStreak})`,
       kind: 'daily',
     });
     this.achievements.checkAll();
 
-    return { streak, day, orbs: reward.orbs };
+    return { streak: plan.nextStreak, day: plan.day, orbs: reward.orbs };
   }
 
   /** Day (1..7) that the next daily claim would pay, and whether it is available today. */
   dailyPreview(today: Date = new Date()): { day: number; streak: number; available: boolean; orbs: number } {
-    const key = localDateKey(today);
-    const daily = this.save.daily;
-    const available = daily.lastClaimDate !== key;
-    const streak =
-      daily.lastClaimDate !== null && isNextDay(daily.lastClaimDate, key) ? daily.streak + 1 : available ? 1 : daily.streak;
-    const day = ((Math.max(1, streak) - 1) % DAILY.cycleLength) + 1;
-    const reward = DAILY_REWARDS.find((r) => r.day === day) ?? DAILY_REWARDS[0];
-    return { day, streak, available, orbs: reward.orbs };
+    const plan = planDaily(this.save.daily, today);
+    return { day: plan.day, streak: plan.streak, available: plan.available, orbs: plan.orbs };
   }
 
   // --- Shop ---------------------------------------------------------------
@@ -200,15 +289,24 @@ export class RewardSystem {
     else this.save.equipped.theme = id;
   }
 
-  /** Buy a catalog item with orbs. Auto-equips on success. */
+  /**
+   * Buy a catalog item with orbs. Auto-equips on success.
+   * Invalid ids, already owned items and prices above the orb balance are
+   * rejected without touching the save (no orb loss, no negative orbs).
+   */
   buy(kind: ShopKind, id: string): BuyResult {
+    if (!isShopKind(kind)) return { ok: false, reason: 'unknown' };
     const item = findShopItem(kind, id);
     if (!item) return { ok: false, reason: 'unknown' };
     const list = this.ownedList(kind);
+    // Repair a corrupt negative/NaN balance before any check so it can never go below zero.
+    if (!Number.isFinite(this.save.orbs) || this.save.orbs < 0) this.save.orbs = nonNeg(this.save.orbs);
     if (list.includes(id)) return { ok: false, reason: 'owned', item };
-    if (this.save.orbs < item.price) return { ok: false, reason: 'insufficient', item };
+    const price = Number.isFinite(item.price) ? Math.max(0, Math.floor(item.price)) : 0;
+    const orbs = nonNegInt(this.save.orbs);
+    if (orbs < price) return { ok: false, reason: 'insufficient', item };
 
-    this.save.orbs -= item.price;
+    this.save.orbs = Math.max(0, orbs - price);
     list.push(id);
     this.save.stats.itemsOwned = countOwnedItems(this.save.owned);
     this.setEquipped(kind, id);
@@ -218,6 +316,7 @@ export class RewardSystem {
 
   /** Equip an owned item. Returns false when the item is unknown or not owned. */
   equip(kind: ShopKind, id: string): boolean {
+    if (!isShopKind(kind)) return false;
     if (!findShopItem(kind, id)) return false;
     if (!this.ownedList(kind).includes(id)) return false;
     this.setEquipped(kind, id);
@@ -225,5 +324,7 @@ export class RewardSystem {
   }
 }
 
+/** Run-end helper re-exports for UI modules. */
+export type { AchievementDef };
 /** Look up a mission definition (re-exported for UI modules). */
 export { getMission };
