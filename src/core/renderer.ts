@@ -2,10 +2,17 @@
  * RenderSystem: WebGL renderer, scene, post-processing (bloom / vignette), resize.
  *
  * OWNER: t01.
- * Baseline stub by lead. Keep the public API stable.
+ * Low quality renders straight to screen (no composer, no bloom).
+ * Medium / high use EffectComposer: RenderPass -> subtle UnrealBloomPass ->
+ * vignette ShaderPass -> OutputPass (ACES tone mapping + sRGB).
  */
 import * as THREE from 'three';
-import { QUALITY_PRESETS } from '../config';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { QUALITY_PRESETS, SKY, SKY_THEMES } from '../config';
 import type { QualityLevel } from '../types';
 
 export interface RenderStats {
@@ -14,45 +21,126 @@ export interface RenderStats {
   triangles: number;
 }
 
+const VIGNETTE_SHADER = {
+  name: 'SkyglideVignette',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uStrength: { value: 0.4 },
+    uRadius: { value: 0.38 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uStrength;
+    uniform float uRadius;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      float d = length(vUv - 0.5) * 1.35;
+      float v = smoothstep(uRadius, 0.95, d);
+      tex.rgb *= 1.0 - v * uStrength;
+      gl_FragColor = tex;
+    }
+  `,
+};
+
+const BLOOM_STRENGTH = 0.32;
+const BLOOM_RADIUS = 0.45;
+const BLOOM_THRESHOLD = 0.82;
+
 export class RenderSystem {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
 
   private quality: QualityLevel;
+  private width = 1;
+  private height = 1;
+  /** Pixel ratio requested by the caller (already capped by the quality manager). */
+  private baseDpr = 1;
+
+  private composer: EffectComposer | null = null;
+  private renderPass: RenderPass | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private vignettePass: ShaderPass | null = null;
+  private outputPass: OutputPass | null = null;
+
+  private fps = 0;
+  private lastRenderMs = 0;
+  private readonly initialCamera = new THREE.PerspectiveCamera();
 
   constructor(canvas: HTMLCanvasElement, quality: QualityLevel) {
     this.quality = quality;
+    const preset = QUALITY_PRESETS[quality];
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: QUALITY_PRESETS[quality].antialias,
+      antialias: preset.antialias,
       powerPreference: 'high-performance',
       alpha: false,
       stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = quality === 'low' ? 1.05 : 1.0;
+    this.renderer.info.autoReset = false;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#1f1b52');
-    this.scene.fog = new THREE.Fog('#e98a86', 55, 215);
+    this.scene.background = new THREE.Color(SKY_THEMES[0].palettes.sunset.top);
+    this.scene.fog = new THREE.Fog(SKY_THEMES[0].palettes.sunset.fog, SKY.fogNear, SKY.fogFar);
+
+    this.width = Math.max(1, canvas.clientWidth || 1);
+    this.height = Math.max(1, canvas.clientHeight || 1);
+    this.baseDpr = this.renderer.getPixelRatio();
+
+    if (preset.bloom) this.ensureComposer();
   }
 
-  /** Resize the drawing buffer. `pixelRatio` is already capped by the quality manager. */
+  /** Resize the drawing buffer. `pixelRatio` is capped to 2 and to the quality preset. */
   resize(width: number, height: number, pixelRatio: number): void {
-    this.renderer.setPixelRatio(Math.min(Math.max(pixelRatio, 0.5), 2));
-    this.renderer.setSize(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)), false);
+    this.width = Math.max(1, Math.floor(width));
+    this.height = Math.max(1, Math.floor(height));
+    this.baseDpr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+    this.renderer.setPixelRatio(this.effectiveDpr());
+    this.renderer.setSize(this.width, this.height, false);
+    this.syncComposer();
   }
 
-  /** Render one frame. t01: route through EffectComposer when bloom is enabled. */
+  /** Render one frame. Uses the post-processing composer when bloom is enabled. */
   render(camera: THREE.Camera): void {
-    this.renderer.render(this.scene, camera);
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (this.lastRenderMs > 0 && now > this.lastRenderMs) {
+      const instant = Math.min(240, 1000 / (now - this.lastRenderMs));
+      this.fps = this.fps > 0 ? this.fps + (instant - this.fps) * 0.1 : instant;
+    }
+    this.lastRenderMs = now;
+
+    this.renderer.info.reset();
+    if (this.composer && this.renderPass && QUALITY_PRESETS[this.quality].bloom) {
+      this.renderPass.camera = camera;
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, camera);
+    }
   }
 
-  /** Apply a quality level (bloom on/off, composer setup). Anti-aliasing needs a rebuild and is fixed at boot. */
+  /** Apply a quality level. Toggles bloom/composer. Anti-aliasing is fixed at construction. */
   setQuality(level: QualityLevel): void {
     this.quality = level;
+    const preset = QUALITY_PRESETS[level];
     this.renderer.toneMappingExposure = level === 'low' ? 1.05 : 1.0;
+    this.renderer.setPixelRatio(this.effectiveDpr());
+
+    if (preset.bloom) {
+      this.ensureComposer();
+      this.syncComposer();
+    } else {
+      this.disposeComposer();
+    }
   }
 
   get qualityLevel(): QualityLevel {
@@ -61,10 +149,68 @@ export class RenderSystem {
 
   get stats(): RenderStats {
     const info = this.renderer.info;
-    return { fps: 0, drawCalls: info.render.calls, triangles: info.render.triangles };
+    return {
+      fps: Math.round(this.fps),
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+    };
   }
 
   dispose(): void {
+    this.disposeComposer();
+    this.scene.fog = null;
+    this.scene.background = null;
     this.renderer.dispose();
+  }
+
+  private effectiveDpr(): number {
+    const max = Math.min(2, QUALITY_PRESETS[this.quality].maxPixelRatio);
+    return Math.min(Math.max(this.baseDpr, 0.5), max);
+  }
+
+  private ensureComposer(): void {
+    if (this.composer) return;
+    const composer = new EffectComposer(this.renderer);
+    const renderPass = new RenderPass(this.scene, this.initialCamera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(this.width, this.height),
+      BLOOM_STRENGTH,
+      BLOOM_RADIUS,
+      BLOOM_THRESHOLD,
+    );
+    const vignettePass = new ShaderPass(VIGNETTE_SHADER);
+    const outputPass = new OutputPass();
+
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(vignettePass);
+    composer.addPass(outputPass);
+
+    this.composer = composer;
+    this.renderPass = renderPass;
+    this.bloomPass = bloomPass;
+    this.vignettePass = vignettePass;
+    this.outputPass = outputPass;
+    this.syncComposer();
+  }
+
+  private syncComposer(): void {
+    if (!this.composer) return;
+    this.composer.setPixelRatio(this.effectiveDpr());
+    this.composer.setSize(this.width, this.height);
+  }
+
+  private disposeComposer(): void {
+    if (!this.composer) return;
+    this.renderPass?.dispose();
+    this.bloomPass?.dispose();
+    this.vignettePass?.dispose();
+    this.outputPass?.dispose();
+    this.composer.dispose();
+    this.composer = null;
+    this.renderPass = null;
+    this.bloomPass = null;
+    this.vignettePass = null;
+    this.outputPass = null;
   }
 }
