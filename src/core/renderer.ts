@@ -50,7 +50,7 @@ const VIGNETTE_SHADER = {
   `,
 };
 
-const BLOOM_STRENGTH = 0.32;
+const BLOOM_STRENGTH = 0.24;
 const BLOOM_RADIUS = 0.45;
 const BLOOM_THRESHOLD = 0.82;
 

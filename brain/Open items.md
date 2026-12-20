@@ -2,6 +2,15 @@
 
 Newest first. Close an item with a dated line when it is done.
 
+## 2026-12-20 (after pass 2)
+
+- Audio still not heard: the browser pass is headless, so chimes, music and the first-gesture unlock are unchecked by ear.
+- Touch drag, two-finger boost, gyro tilt and iOS motion permission are unchecked (only mouse and keyboard input were driven).
+- Real phone frame rate is unchecked; the desktop GPU run held 60 fps in headless Chrome.
+- Sun still reads as a large soft glow on the phone start screen, but the crane is clear during flight.
+- t10 (quality manager, input system, README, Vercel) not started. `vercel.json` deploy pending.
+- Game-over panel scrolls on short desktop heights (Retry at the bottom edge); usable, could be tightened.
+
 ## 2026-12-20 (after first browser pass)
 
 - Game over screen not seen yet in a browser. Headless software WebGL is too slow; check on a real GPU.

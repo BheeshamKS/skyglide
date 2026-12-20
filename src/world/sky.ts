@@ -72,7 +72,7 @@ void main() {
   // Sun disc + halo.
   float disc = smoothstep(1.0 - uSunSize, 1.0 - uSunSize * 0.55, sd);
   float halo = pow(sd, 22.0) * uSunGlow + pow(sd, 5.0) * uSunGlow * 0.25;
-  col += uSunColor * uSunAlpha * (disc * 1.15 + halo);
+  col += uSunColor * uSunAlpha * (disc * 0.95 + halo);
 
   // Moon disc.
   float moonDisc = smoothstep(1.0 - uSunSize * 0.8, 1.0 - uSunSize * 0.48, md);

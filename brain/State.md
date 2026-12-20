@@ -2,6 +2,17 @@
 
 Dated log, newest first.
 
+## 2026-12-20 (pass 2: t08 + t07 merges and browser pass)
+
+- `swarm/t08` merged (`826ed93`) then `swarm/t07` merged (`747de2d`), both with `--no-ff`, no conflicts.
+- Applied t07 request: `Game.pause()` passes `state.snapshot(save.orbs)` into `screens.showScreen('pause', ...)` so the pause panel shows live run stats. t08 had no request.
+- Player start x is now -1.85 (`FLIGHT.startX`), the centre of lane 1; the camera still follows the player.
+- Sun tamed: `SKY.sunSize` 0.03, `SKY.sunGlow` 0.2, sun disc 0.95 in the sky shader, bloom strength 0.24. The crane reads clearly in both desktop and phone shots.
+- Fixed from the browser pass: run-end toasts covered the Game Over heading and score. The screen layer now sits above the toast stack while the game-over screen is active (`.screens:has(.screen-gameover.active)`).
+- Browser pass with real GPU in headless Chrome (60 fps): desktop 1280x720 and phone 390x844. All 7 shots each size in `docs/shots/pass2/`. Game over reached in both (standing still on lane 1, 3 hits). No console errors or warnings. No horizontal overflow or clipped panels at phone width.
+- Checks: typecheck exit 0, 17 test files / 294 tests pass, build exit 0, dev HTTP 200.
+- t10 is not started.
+
 ## 2026-12-20 (t09 merge and first browser pass)
 
 - `swarm/t09` merged into `main` with `--no-ff` (audio + save hardening). No conflicts.

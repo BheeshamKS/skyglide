@@ -468,6 +468,12 @@ noscript {
     radial-gradient(90% 70% at 50% 42%, rgba(30, 18, 66, 0.22) 0%, rgba(10, 6, 28, 0.62) 100%);
 }
 
+/* The game-over panel already lists missions and achievements; lift the screen
+   layer above the toast stack so run-end toasts do not cover the heading and score. */
+.screens:has(.screen-gameover.active) {
+  z-index: 7;
+}
+
 .screen-start {
   align-items: flex-end;
   padding-bottom: calc(26px + var(--safe-bottom));

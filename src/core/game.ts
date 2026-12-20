@@ -205,7 +205,7 @@ export class Game {
     this.state.setPhase('paused');
     this.input.reset();
     this.audio.setPaused(true);
-    this.screens.showScreen('pause');
+    this.screens.showScreen('pause', this.state.snapshot(this.save.orbs));
   }
 
   resume(): void {

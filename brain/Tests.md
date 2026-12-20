@@ -10,6 +10,24 @@ Run from the repo root (or from a worktree folder).
 - `npm run dev` — dev server on http://127.0.0.1:5173
 - `npm run preview` — serve the production build on http://127.0.0.1:4173
 
+## Pass 2 (2026-12-20, after t08 `826ed93` and t07 `747de2d`)
+
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 17 test files, 294 tests pass.
+  - New: `tests/t07.ui.test.ts` 29, `tests/t08.shop.test.ts` 13, `t08.achievements` 12, `t08.missions` 15, `t08.rewards` 19, `t08.daily` 14.
+- `npm run build`: exit 0, no warnings.
+  - `dist/index.html`: 4.82 kB (gzip 1.73 kB)
+  - CSS: 32.65 kB (gzip 7.55 kB)
+  - App JS: 180.41 kB (gzip 54.39 kB)
+  - Three.js chunk: 593.21 kB (gzip 147.44 kB)
+- Browser pass, headless Chrome 159 with GPU (`--enable-gpu --ignore-gpu-blocklist`), 60 fps, CDP script:
+  - 1280x720 and 390x844 (mobile emulation), fresh profile each.
+  - Flow: start screen -> Play via mouse click -> 10 s flight (mouse at centre, no steering) -> Escape pause -> Quit -> Shop -> Missions -> Settings -> Play -> hold still to game over.
+  - Game over reached in both sizes: desktop 1,665 m / 3 hits, phone 2,125 m / 3 hits.
+  - Console: no errors, no warnings, no exceptions in either size.
+  - Layout check: no page horizontal overflow, no element past the viewport edge, no clipped text in shop / missions / settings / game over at 390x844.
+  - Screenshots: `docs/shots/pass2/desktop-01..07-*.jpg` and `phone-01..07-*.jpg`.
+
 ## t09 merge and browser pass (2026-12-20, `SAVE.version` = 2)
 
 - `npm run typecheck`: exit 0, no errors.

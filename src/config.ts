@@ -35,6 +35,8 @@ export const GAME = {
 export const FLIGHT = {
   /** Player z position. The player never moves in z. */
   playerZ: 0,
+  /** Player start x: the centre of the lane at offset -1 (lane spacing 3.7, four lanes). */
+  startX: -1.85,
   /** World objects are spawned at this z (ahead of the player). */
   spawnZ: -230,
   /** World objects are recycled once z passes this value (behind the camera). */
@@ -264,8 +266,8 @@ export const SKY = {
   /** Sky dome radius. */
   domeRadius: 600,
   /** Sun / moon angular size in the sky shader (dot product threshold on view dir · sun dir). */
-  sunSize: 0.045,
-  sunGlow: 0.35,
+  sunSize: 0.03,
+  sunGlow: 0.2,
   starDensity: 1,
   /** Cloud layer tuning. */
   clouds: {

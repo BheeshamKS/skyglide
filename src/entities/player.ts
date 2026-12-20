@@ -403,7 +403,7 @@ function buildWingPart(): FoldedPart {
 export class Player {
   readonly object3D = new THREE.Group();
   /** Logical position (no bob). The player never moves in z. */
-  readonly position = new THREE.Vector3(0, FLIGHT.bounds.centerY, FLIGHT.playerZ);
+  readonly position = new THREE.Vector3(FLIGHT.startX, FLIGHT.bounds.centerY, FLIGHT.playerZ);
 
   private skin: SkinDef;
   private trail: TrailDef;
@@ -827,7 +827,7 @@ export class Player {
 
   /** Reset position and motion for a new run. */
   reset(): void {
-    this.position.set(0, FLIGHT.bounds.centerY, FLIGHT.playerZ);
+    this.position.set(FLIGHT.startX, FLIGHT.bounds.centerY, FLIGHT.playerZ);
     this.vx = 0;
     this.vy = 0;
     this.bank = 0;
