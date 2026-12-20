@@ -100,6 +100,8 @@ export class RenderSystem {
     this.height = Math.max(1, canvas.clientHeight || 1);
     this.baseDpr = this.renderer.getPixelRatio();
 
+    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.applyFogForQuality();
     if (preset.bloom) this.ensureComposer();
   }
 
@@ -153,19 +155,32 @@ export class RenderSystem {
     if (this.stormOverlay) this.stormOverlay.style.opacity = on ? '1' : '0';
   }
 
-  /** Apply a quality level. Toggles bloom/composer. Anti-aliasing is fixed at construction. */
+  /**
+   * Apply a quality level. Toggles bloom / post-processing without rebuilding
+   * the composer, so no shaders recompile mid-run. Anti-aliasing is fixed at
+   * construction time (it is a context attribute).
+   */
   setQuality(level: QualityLevel): void {
+    if (level === this.quality) return;
     this.quality = level;
     const preset = QUALITY_PRESETS[level];
     this.renderer.toneMappingExposure = level === 'low' ? 1.05 : 1.0;
+    this.renderer.shadowMap.enabled = level !== 'low';
+    this.applyFogForQuality();
     this.renderer.setPixelRatio(this.effectiveDpr());
 
     if (preset.bloom) {
+      // Build the composer once on the first bloom level, then keep it for
+      // later switches (disposed only in dispose()).
       this.ensureComposer();
       this.syncComposer();
-    } else {
-      this.disposeComposer();
+    } else if (this.composer) {
+      // Low renders directly; keep the existing composer targets alive so an
+      // upgrade back to medium/high does not recompile shaders.
+      this.syncComposer();
     }
+    if (this.bloomPass) this.bloomPass.enabled = preset.bloom;
+    if (this.vignettePass) this.vignettePass.enabled = preset.bloom;
   }
 
   get qualityLevel(): QualityLevel {
@@ -194,6 +209,22 @@ export class RenderSystem {
   private effectiveDpr(): number {
     const max = Math.min(2, QUALITY_PRESETS[this.quality].maxPixelRatio);
     return Math.min(Math.max(this.baseDpr, 0.5), max);
+  }
+
+  /** Fog range per quality: Low fades distant decor a little earlier. */
+  private applyFogForQuality(): void {
+    const fog = this.scene.fog;
+    if (!(fog instanceof THREE.Fog)) return;
+    if (this.quality === 'low') {
+      fog.near = SKY.fogNear * 0.85;
+      fog.far = SKY.fogFar * 0.82;
+    } else if (this.quality === 'medium') {
+      fog.near = SKY.fogNear * 0.95;
+      fog.far = SKY.fogFar * 0.94;
+    } else {
+      fog.near = SKY.fogNear;
+      fog.far = SKY.fogFar;
+    }
   }
 
   private ensureComposer(): void {

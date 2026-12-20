@@ -1,13 +1,20 @@
 # Skyglide
 
-A dreamy, procedural, endless 3D flyer for the browser. You steer a glowing origami paper-crane through a golden-hour sky of floating islands, drifting clouds, ancient ruins, rings, star shards and storm clouds.
+A dreamy, procedural, endless 3D flyer for the browser. You steer a glowing
+origami paper crane through a golden-hour sky of floating islands, drifting
+clouds, ancient ruins, rings, star shards, wind rings and storm clouds.
 
-- **Stack:** Vite + TypeScript + Three.js. No game engine, no external 3D assets, no backend.
-- **Visuals:** all models are procedural low-poly geometry. Post-processing: subtle bloom, vignette, fog. Sky shader with a looping time-of-day cycle.
-- **Audio:** procedural WebAudio only. Starts after the first user interaction.
+- **Stack:** Vite + TypeScript + Three.js. No game engine, no external 3D assets,
+  no backend, no network calls during play.
+- **Visuals:** all models are procedural low-poly geometry. Post-processing:
+  subtle bloom, vignette and fog. Sky shader with a looping time-of-day cycle
+  (sunset → dusk → night → dawn) and 5 unlockable sky themes.
+- **Audio:** procedural WebAudio only (ambient pad, wind, chimes, hits). Starts
+  after the first tap or key press.
 - **Save data:** localStorage only. Versioned and parsed safely.
-
-> **Status:** base scaffold. The game boots to a placeholder start screen and the core loop runs with stub modules. Feature work is split across 10 parallel tasks — see [docs/swarm_plan.md](docs/swarm_plan.md).
+- **Progression:** orbs, 6 skins, 5 trails, 5 sky themes, daily streak, 16
+  achievements, 3 rotating missions per browser session and a local top-5
+  high-score table.
 
 ## Run it
 
@@ -21,12 +28,64 @@ npm run dev        # http://127.0.0.1:5173
 | Script | What it does |
 | --- | --- |
 | `npm run dev` | Start the Vite dev server on `127.0.0.1:5173`. |
-| `npm run typecheck` | Type-check the project (`tsc --noEmit`). |
-| `npm test` | Run the unit tests (Vitest, pure logic: score, run state, save parsing). |
+| `npm run typecheck` | Strict TypeScript check (`tsc --noEmit`). |
+| `npm test` | Run all unit tests (Vitest, pure logic). |
 | `npm run build` | Type-check, then build the production bundle into `dist/`. |
 | `npm run preview` | Serve the production build on `127.0.0.1:4173`. |
 
-## Build and deploy to Vercel
+## Controls
+
+| Action | Desktop | Mobile / touch | Tilt (mobile, optional) |
+| --- | --- | --- | --- |
+| Steer | WASD or arrow keys | Drag anywhere on the game view | Tilt the phone left/right to steer sideways, forward/back to climb or dive |
+| Boost | Space (or the on-screen Boost button) | Tap the Boost button, or two-finger tap the game view | Boost button |
+| Pause / Resume | P or Esc | Pause button | Pause button |
+| Start / Play again | Enter, or Play button | Tap Play | Tap Play |
+
+Notes:
+
+- Desktop mouse steering also works: move the pointer away from the screen
+  center to steer. There is a small dead zone around the center.
+- Touch steering is relative: drag from where your finger touched down. Touching
+  a HUD button does not steer the crane.
+- Tilt is off by default. Turn on **Settings → Tilt controls**. On iPhone (iOS
+  13+) the permission prompt appears when you tap the toggle. If you deny it,
+  touch drag still works. On desktop tilt is a silent no-op.
+- Only one input source steers at a time: keyboard > touch drag > mouse > tilt.
+  Pause, tab hide, window blur and run reset clear all held input.
+
+## Quality settings
+
+Open **Settings → Graphics quality**. Choices are **Auto**, **Low**, **Medium**
+and **High**.
+
+| Setting | Pixel ratio cap | Bloom / post passes | Particles | Decor density | Clouds | Shadows | Fog far |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | 1 | off (direct render) | 35 % | 45 % | 14 | off | 82 % |
+| Medium | 1.5 | on | 70 % | 75 % | 24 | on* | 94 % |
+| High | 2 | on | 100 % | 100 % | 34 | on* | 100 % |
+| Auto | picks one, then adapts | | | | | | |
+
+\*The scene has no dynamic shadow casters; the flag only keeps shadow maps off
+on Low.
+
+- **Auto** starts from the device hints (`navigator.deviceMemory`,
+  `navigator.hardwareConcurrency`): 2 GB memory or less starts at Low, 4 cores
+  or fewer starts at Medium, otherwise High.
+- Auto measures frame time in blocks of 90 frames (`QUALITY_AUTO.sampleFrames`),
+  ignores the first 2.5 seconds (warm-up), downgrades one level when the
+  average is above 25 ms (~40 fps), and upgrades one level after 4 consecutive
+  windows below 12.5 ms (~80 fps). A 10 second cooldown separates changes.
+  A window between the two thresholds resets the upgrade streak, so quality
+  does not flip every few frames.
+- Explicit Low / Medium / High settings never change automatically.
+- Quality switches do not rebuild the post-processing composer and do not
+  recompile shaders mid-run. The bloom composer is built once (on the first
+  Medium/High level) and kept for later switches.
+- Target: 60 fps on a mid-range phone, with a steady 30 fps as the floor.
+  The game stays frame-rate independent and clamps delta time to 50 ms.
+
+## Deploy
 
 ```bash
 npm run build      # output: dist/ (static files, relative asset paths)
@@ -36,11 +95,13 @@ npm run preview    # check the production build locally
 **Vercel (dashboard):** import the repository, then use:
 
 - Framework preset: **Vite**
+- Install command: `npm install`
 - Build command: `npm run build`
 - Output directory: `dist`
-- Install command: `npm install`
+- Environment variables / server functions: none
 
-No environment variables and no server functions are needed. `vercel.json` contains the same settings for the CLI:
+`vercel.json` contains the same static settings and long-lived caching for
+hashed `/assets/*` files. For the CLI:
 
 ```bash
 npm i -g vercel
@@ -48,13 +109,37 @@ vercel             # preview deploy
 vercel --prod      # production deploy
 ```
 
-The build also works on any static host (Netlify, GitHub Pages, Cloudflare Pages, S3) because `base` is `./`.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for details. The build also works on any
+static host (Netlify, GitHub Pages, Cloudflare Pages, S3) because `base` is
+`./`.
+
+## Save and progress
+
+- One localStorage key: `skyglide.save` (see `SAVE` in `src/config.ts`).
+  `SAVE.version` is the schema version (currently 2).
+- Saved data: orbs, best score, top-5 high scores, lifetime stats, owned and
+  equipped cosmetics, settings (quality, sound, music, tilt), unlocked
+  achievements, daily streak and the current session's missions.
+- `parseSave()` / `sanitizeSave()` never throw. Invalid JSON, wrong types,
+  unknown ids, out-of-range or non-finite numbers fall back to defaults, so a
+  corrupted save cannot block boot. Older versions are migrated; newer
+  versions are parsed best-effort.
+- If localStorage is blocked or full, the game keeps running with an in-memory
+  save for that session.
+- To reset all progress, use **Settings → Reset progress** (tap twice to
+  confirm), or run `localStorage.removeItem('skyglide.save')` in the browser
+  console and reload.
+- Progress is per browser and per device. Nothing is sent to a server.
 
 ## Project structure
 
 ```
-index.html               loading screen shell + Google Font (Outfit) with system fallback
+index.html               loading screen shell + Google Font (Outfit) with fallback
 public/favicon.svg       favicon
+vercel.json              static Vercel config (build command, output dir, asset cache)
+docs/DEPLOY.md           Vercel deploy steps
+docs/swarm_plan.md       worker ownership map, branches, test commands, merge order
+docs/shots/              browser screenshots (smoke tests, mobile check)
 src/
   main.ts                entry point: creates Game, boots it
   config.ts              ALL tunable values, shop catalog, achievements, missions, themes
@@ -65,37 +150,36 @@ src/
     loop.ts              requestAnimationFrame loop with clamped delta time
     renderer.ts          WebGL renderer, scene, post-processing, resize
     camera.ts            third-person chase camera (lag, FOV, shake)
-    input.ts             keyboard, mouse, touch drag, gyro tilt, actions
+    input.ts             keyboard, mouse, touch drag, two-finger boost, gyro tilt
   world/
     sky.ts               sky dome shader, sun, stars, time-of-day cycle, lights
-    islands.ts           floating islands, ruins, waterfalls, crystals
-    clouds.ts            layered parallax clouds
+    islands.ts           floating islands, ruins, waterfalls, crystals (instanced)
+    clouds.ts            layered parallax clouds (instanced)
     chunks.ts            procedural chunk stream
     spawner.ts           pattern library and difficulty-weighted selection
   entities/
-    player.ts            paper-crane model, wing flap, banking, trail, skins
-    pickups.ts           orbs, rings, star shards
-    obstacles.ts         rock pillars, wind-blade rings, storm clouds, collisions
-    powerups.ts          magnet, shield, boost pickups
-    particles.ts         pooled particles (bursts, dust, wind streaks)
+    player.ts            paper-crane model, wing flap, banking, pooled trail, skins
+    pickups.ts           pooled instanced orbs, rings, star shards, magnet pull
+    obstacles.ts         pooled instanced rock pillars, wind rings, storm clouds
+    powerups.ts          pooled magnet, shield, boost pickups
+    particles.ts         pooled GPU particles (bursts, dust, wind streaks)
   systems/
     gameState.ts         run state: phase, hearts, combo, power-up timers
     score.ts             pure scoring and combo meter
     rewards.ts           run-end rewards, daily streak, shop transactions
     missions.ts          3 rotating run missions per session
     achievements.ts      16 lifetime achievements with toast unlocks
-    save.ts              versioned save data, safe parsing, localStorage
+    save.ts              versioned save data, safe migration, localStorage
     audio.ts             procedural WebAudio engine
-    quality.ts           quality presets, pixel ratio cap, auto-quality
+    quality.ts           quality presets, pixel ratio cap, auto-quality hysteresis
   ui/
-    hud.ts               in-run HUD
-    screens.ts           start / pause / game over screens
+    hud.ts               in-run HUD, boost button
+    screens.ts           start / pause / game over screens and sub-screens
     shop.ts              shop panel (skins, trails, sky themes)
-    settings.ts          settings panel (quality, sound, music, tilt)
+    settings.ts          settings panel (quality, sound, music, tilt, reset)
     toast.ts             toast notifications
     styles.css           glassmorphism UI styles
 tests/                   Vitest unit tests for pure logic
-docs/swarm_plan.md       worker ownership map, branches, test commands, merge order
 ```
 
 ## Tunable values (short list)
@@ -114,26 +198,36 @@ Everything is in [`src/config.ts`](src/config.ts). The ones you will touch most:
 | Score | `SCORING.*` | Points per meter / orb / ring / shard, high-score table size. |
 | Power-ups | `POWERUPS.*` | Magnet radius and time, shield time, boost seconds per pickup, bank cap. |
 | Obstacles | `OBSTACLES.*` | Pillar, wind ring and storm cloud sizes and spin speed. |
-| Spawning | `SPAWN.*` | Chunk length, spawn distance, difficulty ramp, breather / pickups / power-up chances. |
+| Spawning | `SPAWN.*` | Chunk length, spawn distance, difficulty ramp, breather / pickup / power-up chances. |
 | Sky | `SKY.cycleSeconds`, `SKY.fogNear`, `SKY.fogFar`, `SKY.clouds.*` | Day-cycle length, fog range, cloud layout and parallax. |
-| Quality | `QUALITY_PRESETS`, `QUALITY_AUTO` | Pixel ratio cap, bloom, particle scale, decor density; auto downgrade thresholds. |
+| Quality | `QUALITY_PRESETS`, `QUALITY_AUTO` | Pixel ratio cap, bloom, particle scale, decor density, cloud count; auto thresholds. |
 | Rewards | `DAILY_REWARDS`, `ACHIEVEMENTS`, `MISSIONS`, `REWARDS` | 7-day login rewards, achievement list, mission pool, new-best bonus. |
 | Shop | `SKINS`, `TRAILS`, `SKY_THEMES` | Cosmetic catalog: colors, patterns, prices, sky palettes. |
 
-## Save data
+## Performance notes
 
-- One localStorage key: `skyglide.save` (see `SAVE` in `config.ts`). `SAVE.version` is the schema version.
-- `parseSave()` / `sanitizeSave()` never throw. Invalid JSON, wrong types, unknown ids and out-of-range numbers fall back to defaults, so a corrupted save cannot block boot.
-- Cleared with `localStorage.removeItem('skyglide.save')`.
+- No per-frame allocations in the update paths: steering, camera, player trail
+  (fixed ring of ribbon / sparkle buffers), particles (fixed 480-point pool),
+  pickups, obstacles, power-ups, islands and clouds (instanced meshes) all
+  reuse buffers and scratch objects.
+- Static decor geometry is merged per island / cloud cluster where cheap, and
+  repeated pieces use `InstancedMesh` with shared geometries and materials.
+- Particle counts, cloud counts, decor density, bloom/vignette passes, shadow
+  flag, fog range and pixel ratio are driven by the quality preset.
+- The composer is never disposed on a quality change, so switching profiles
+  causes no shader recompiles.
+- Unit tests cover the pure logic: scoring, run state, save migration, sky
+  palette, player helpers, decoration math, spawner fairness, collisions,
+  pickups, rewards, shop, audio, quality profiles / auto hysteresis and input
+  mapping.
 
-## Workers: where to start
+## Credits
 
-Read [`docs/swarm_plan.md`](docs/swarm_plan.md). It lists the 10 tasks, branches `swarm/t01`..`swarm/t10`, the exact files each task owns, per-task test commands and the merge order.
-
-Rules in short:
-
-1. Create your worktree: `git worktree add .worktrees/tNN -b swarm/tNN`.
-2. Edit only the files your task owns. Never edit `src/config.ts`, `src/types.ts`, `src/core/game.ts`, `src/core/events.ts`, `src/core/loop.ts`, `src/main.ts`, `src/systems/gameState.ts`, `src/systems/score.ts`, `package.json` or `vite.config.ts`.
-3. Need a new config value or contract change? Write it to `docs/requests/tNN.md`; the lead applies it in the merge pass.
-4. Keep the public API of your modules stable. Other modules and `Game` call it.
-5. Tests go in `tests/tNN.<name>.test.ts` only.
+All art and audio are procedural and original: the origami crane, islands,
+ruins, waterfalls, crystals, clouds, sky shader, particle effects, UI and
+icons are generated in code (Three.js geometry, shaders and CSS), and all
+sound effects and music are synthesized at runtime with the Web Audio API. No
+external models, textures, sprites or audio files are used. The only external
+resource is the **Outfit** font from Google Fonts (SIL Open Font License),
+with a system font fallback. Built with [Three.js](https://threejs.org/),
+[Vite](https://vite.dev/) and TypeScript.
