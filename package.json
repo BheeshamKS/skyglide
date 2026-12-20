@@ -1,0 +1,23 @@
+{
+  "name": "skyglide",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Skyglide - a dreamy procedural endless 3D flyer built with Vite, TypeScript and Three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
