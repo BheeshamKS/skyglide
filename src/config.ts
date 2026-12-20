@@ -253,7 +253,7 @@ export const SPAWN = {
 
 export const SKY = {
   /** Seconds for one full sunset -> dusk -> night -> dawn -> sunset cycle. */
-  cycleSeconds: 200,
+  cycleSeconds: 150,
   /** Start offset in the cycle (0 = sunset, 0.25 = dusk, 0.5 = night, 0.75 = dawn). */
   startTime: 0.06,
   /** Key palette order around the cycle. */

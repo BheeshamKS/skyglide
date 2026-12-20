@@ -402,6 +402,17 @@ export class Sky {
     return this.cycle;
   }
 
+  /**
+   * Copy the resolved cloud tint into two working-space colors (no allocation).
+   * Returns the current light level (0..1). Used by `Clouds` to stay in sync
+   * with the sky through theme cross-fades and day-cycle changes.
+   */
+  copyCloudTint(outLit: THREE.Color, outShadow: THREE.Color): number {
+    outLit.setRGB(this.sCloudLit[0], this.sCloudLit[1], this.sCloudLit[2], THREE.SRGBColorSpace);
+    outShadow.setRGB(this.sCloudShadow[0], this.sCloudShadow[1], this.sCloudShadow[2], THREE.SRGBColorSpace);
+    return this.sLight;
+  }
+
   /** Current resolved palette (mutated in place on each apply; do not store the reference). */
   get palette(): SkyPalette {
     const out = this.outPalette;

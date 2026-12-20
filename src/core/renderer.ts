@@ -73,6 +73,9 @@ export class RenderSystem {
   private fps = 0;
   private lastRenderMs = 0;
   private readonly initialCamera = new THREE.PerspectiveCamera();
+  /** Screen-edge dim overlay shown while a storm cloud slows the player. */
+  private stormOverlay: HTMLDivElement | null = null;
+  private stormDim = false;
 
   constructor(canvas: HTMLCanvasElement, quality: QualityLevel) {
     this.quality = quality;
@@ -128,6 +131,28 @@ export class RenderSystem {
     }
   }
 
+  /**
+   * Fade the screen edges toward dark violet-blue while the storm slow timer
+   * is active (storm clouds). Works on every quality level via a DOM overlay.
+   */
+  setStormDim(active: boolean): void {
+    const on = active === true;
+    if (on === this.stormDim) return;
+    this.stormDim = on;
+    if (on && !this.stormOverlay && typeof document !== 'undefined') {
+      const el = document.createElement('div');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText =
+        'position:fixed;inset:0;pointer-events:none;z-index:1;' +
+        'background:radial-gradient(ellipse at center,rgba(38,24,96,0) 42%,rgba(38,24,96,0.55) 100%);' +
+        'opacity:0;transition:opacity 0.25s ease;';
+      const host = this.renderer.domElement.parentElement ?? document.body;
+      host.appendChild(el);
+      this.stormOverlay = el;
+    }
+    if (this.stormOverlay) this.stormOverlay.style.opacity = on ? '1' : '0';
+  }
+
   /** Apply a quality level. Toggles bloom/composer. Anti-aliasing is fixed at construction. */
   setQuality(level: QualityLevel): void {
     this.quality = level;
@@ -157,6 +182,9 @@ export class RenderSystem {
   }
 
   dispose(): void {
+    this.stormOverlay?.remove();
+    this.stormOverlay = null;
+    this.stormDim = false;
     this.disposeComposer();
     this.scene.fog = null;
     this.scene.background = null;

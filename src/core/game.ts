@@ -122,6 +122,7 @@ export class Game {
     this.sky = new Sky(getTheme(this.save.equipped.theme), this.render.scene);
     this.islands = new Islands();
     this.clouds = new Clouds();
+    this.clouds.setTintSource(this.sky);
     this.player = new Player(getSkin(this.save.equipped.skin), getTrail(this.save.equipped.trail));
     this.particles = new ParticleSystem();
     this.obstacles = new ObstacleManager(this.events, this.state, this.particles, this.camera, this.audio);
@@ -174,6 +175,7 @@ export class Game {
     );
 
     this.state.setPhase('menu');
+    this.camera.setMode('menu');
     this.hud.setVisible(false);
     this.screens.showScreen('start');
 
@@ -221,6 +223,7 @@ export class Game {
 
   quitToMenu(): void {
     if (this.state.phase === 'menu' || this.state.phase === 'loading') return;
+    this.camera.setMode('menu');
     this.clearWorld();
     this.state.resetRun();
     this.audio.setPaused(false);
@@ -316,6 +319,8 @@ export class Game {
     f.invincible = s.isInvincible();
     f.hasShield = s.hasShield();
 
+    this.player.setMagnetVisible(s.magnet > 0);
+    this.render.setStormDim(s.slowTimer > 0);
     this.player.update(dt, this.input.state, f);
     this.camera.update(dt, this.player.position, s.speedRatio, boosting);
     this.chunks.update(dt, speed, s.distance);
@@ -342,6 +347,8 @@ export class Game {
     f.invincible = false;
     f.hasShield = false;
 
+    this.player.setMagnetVisible(false);
+    this.render.setStormDim(false);
     this.player.update(dt, IDLE_INPUT, f);
     if (menuCamera) this.camera.update(dt, this.player.position, 0.08, false);
     this.islands.update(dt, drift);
@@ -361,6 +368,7 @@ export class Game {
 
   private beginRun(): void {
     this.audio.unlock();
+    this.camera.setMode('play');
     this.clearWorld();
     this.state.resetRun();
     this.state.setPhase('playing');
@@ -392,6 +400,8 @@ export class Game {
     persistSave(this.save);
 
     s.setPhase('gameover');
+    this.camera.setMode('gameover');
+    this.render.setStormDim(false);
     this.hud.setVisible(false);
     this.audio.play('gameover');
     this.input.reset();

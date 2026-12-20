@@ -126,6 +126,11 @@ function buildPuffGeometry(): THREE.BufferGeometry {
 // Cloud slots
 // ---------------------------------------------------------------------------
 
+/** Minimal palette source (the `Sky` provides this) so cloud tint never drifts from the sky. */
+export interface CloudTintSource {
+  copyCloudTint(outLit: THREE.Color, outShadow: THREE.Color): number;
+}
+
 interface CloudCluster {
   layer: number;
   slotInLayer: number;
@@ -162,6 +167,7 @@ export class Clouds {
   private cycle: number = SKY.startTime;
   private activeCount: number;
   private tintTimer = 0;
+  private tintSource: CloudTintSource | null = null;
 
   constructor() {
     const c = SKY.clouds;
@@ -219,7 +225,7 @@ export class Clouds {
   }
 
   update(dt: number, speed: number): void {
-    this.cycle = (this.cycle + dt / SKY.cycleSeconds) % 1;
+    if (!this.tintSource) this.cycle = (this.cycle + dt / SKY.cycleSeconds) % 1;
     this.samplePalette();
 
     const c = SKY.clouds;
@@ -288,6 +294,17 @@ export class Clouds {
     this.applyMaterialOpacity();
   }
 
+  /**
+   * Read the cloud tint from a live palette source (the `Sky`) instead of the
+   * internal day-cycle clock. Pass `null` to go back to the internal clock.
+   */
+  setTintSource(source: CloudTintSource | null): void {
+    this.tintSource = source;
+    this.samplePalette();
+    this.writeTints();
+    this.applyMaterialOpacity();
+  }
+
   dispose(): void {
     this.geometry.dispose();
     for (const m of this.layerMaterials) m.dispose();
@@ -318,6 +335,10 @@ export class Clouds {
   }
 
   private samplePalette(): void {
+    if (this.tintSource) {
+      this.light = this.tintSource.copyCloudTint(this.litColor, this.shadowColor);
+      return;
+    }
     const keys = SKY.keyOrder;
     const pos = this.cycle * keys.length;
     const i0 = Math.floor(pos) % keys.length;
